@@ -24,7 +24,7 @@ APPROVED_ACTIONS = {
     "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",
     "peter-evans/create-pull-request": "3ffccacd46053766916f087ce41d627c0b8cf2d1",
     "peter-evans/dockerhub-description": "1b9a80c056b620d92cedb9d9b5a223409c68ddfa",
-    "softprops/action-gh-release": "8a0cd651e5b2365bd640854a3fa5dfc70e4875f3",
+    "softprops/action-gh-release": "88b783939ccdbabad21b9a37510aed7fad5f2e60",
 }
 
 # The single shared runner-pool label for every self-hosted build job. The

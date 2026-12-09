@@ -426,7 +426,7 @@ jobs:
         # release for the tag already exists, it updates it in place rather
         # than failing - so re-running this job is safe.
         # softprops/action-gh-release v3
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
         with:
           tag_name: ${{ needs.build.outputs.canonical_tag }}
           name: vllm-gb10 ${{ needs.build.outputs.canonical_tag }}

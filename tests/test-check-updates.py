@@ -187,6 +187,21 @@ def write_monitor_fixture_baseline(path):
     path.write_text(text, encoding="utf-8")
 
 
+def set_apt_snapshot_age(path, days):
+    """Control snapshot age in the temporary fixture, not the real apt lock."""
+    snapshot = datetime.now(timezone.utc) - timedelta(days=days)
+    stamp = snapshot.strftime("%Y%m%dT000000Z")
+    display = snapshot.strftime("%Y-%m-%dT00:00:00Z")
+    text = path.read_text(encoding="utf-8")
+    timestamp = re.search(r"\d{8}T000000Z", text)
+    display_timestamp = re.search(r"\d{4}-\d{2}-\d{2}T00:00:00Z", text)
+    assert timestamp, "apt sources must contain a snapshot timestamp"
+    assert display_timestamp, "apt sources must contain a display timestamp"
+    text = text.replace(timestamp.group(), stamp)
+    text = text.replace(display_timestamp.group(), display)
+    path.write_text(text, encoding="utf-8")
+
+
 def setup_case(directory, source_versions=None):
     root = Path(directory) / "repo"
     (root / "scripts").mkdir(parents=True)
@@ -229,6 +244,8 @@ def setup_case(directory, source_versions=None):
         SOURCE_ROOT / "locks" / "apt-sources.list",
         root / "locks" / "apt-sources.list",
     )
+    # Do not let the real production snapshot age change mock update counts.
+    set_apt_snapshot_age(root / "locks" / "apt-sources.list", 0)
     fake_bin = Path(directory) / "bin"
     fake_bin.mkdir()
     fake_curl = fake_bin / "curl"
@@ -944,7 +961,7 @@ def test_current_stack_reports_no_updates():
         env["FAKE_CURRENT_REQUIREMENTS"] = "1"
         result = run_check(root, env)
         assert result.returncode == 0, result.stderr
-        assert "All components are current" in result.stdout
+        assert "All components are current" in result.stdout, result.stdout
 
 
 def test_x86_only_triton_requirement_is_rejected_for_arm64():
@@ -1041,7 +1058,7 @@ def test_one_applicable_triton_pin_is_selected():
         )
         result = run_check(root, env)
         assert result.returncode == 0, result.stderr
-        assert "All components are current" in result.stdout
+        assert "All components are current" in result.stdout, result.stdout
 
 
 def test_compatible_triton_requirement_selects_within_the_declared_range():
@@ -1078,7 +1095,7 @@ def test_configured_pytorch_index_variant_selects_matching_wheel():
         )
         result = run_check(root, env)
         assert result.returncode == 0, result.stderr
-        assert "All components are current" in result.stdout
+        assert "All components are current" in result.stdout, result.stdout
 
 
 def test_standalone_triton_update_is_rejected():
@@ -1110,23 +1127,33 @@ def test_newer_prerelease_remains_the_dependency_target():
         assert "Fetching vLLM v0.27.0rc1 requirements" in result.stderr
 
 
+def test_stale_apt_snapshot_reports_update_without_mutating_files():
+    with tempfile.TemporaryDirectory() as directory:
+        root, env = setup_case(directory)
+        env["FAKE_VLLM_TAG"] = "v0.26.0"
+        env["FAKE_CURRENT_REQUIREMENTS"] = "1"
+        sources = root / "locks" / "apt-sources.list"
+        set_apt_snapshot_age(sources, 65)
+        before_sources = sources.read_bytes()
+        versions = root / "versions.env"
+        before_versions = versions.read_bytes()
+
+        result = run_check(root, env)
+        assert result.returncode == 0, result.stderr
+        assert "1 component(s) have updates available" in result.stdout, result.stdout
+        assert "security updates may be missing" in result.stdout, result.stdout
+        assert "--bump-apt-snapshot" in result.stdout
+        assert sources.read_bytes() == before_sources
+        assert versions.read_bytes() == before_versions
+
+
 def test_apt_snapshot_bump_only_updates_snapshot():
     with tempfile.TemporaryDirectory() as directory:
         root, env = setup_case(directory)
         env["FAKE_VLLM_TAG"] = "v0.26.0"
         env["FAKE_CURRENT_REQUIREMENTS"] = "1"
         sources = root / "locks" / "apt-sources.list"
-        stale_date = datetime.now(timezone.utc) - timedelta(days=8)
-        stale_stamp = stale_date.strftime("%Y%m%dT000000Z")
-        stale_display = stale_date.strftime("%Y-%m-%dT00:00:00Z")
-        source_text = sources.read_text()
-        timestamp = re.search(r"\d{8}T000000Z", source_text)
-        display_timestamp = re.search(r"\d{4}-\d{2}-\d{2}T00:00:00Z", source_text)
-        assert timestamp, "apt sources must contain a snapshot timestamp"
-        assert display_timestamp, "apt sources must contain a display timestamp"
-        stale = source_text.replace(timestamp.group(), stale_stamp)
-        stale = stale.replace(display_timestamp.group(), stale_display)
-        sources.write_text(stale)
+        set_apt_snapshot_age(sources, 8)
         versions_before = (root / "versions.env").read_bytes()
 
         result = run_check(root, env, "--bump-apt-snapshot")
@@ -1246,6 +1273,7 @@ def main():
         test_configured_pytorch_index_variant_selects_matching_wheel,
         test_standalone_triton_update_is_rejected,
         test_newer_prerelease_remains_the_dependency_target,
+        test_stale_apt_snapshot_reports_update_without_mutating_files,
         test_apt_snapshot_bump_only_updates_snapshot,
         test_requirement_fetch_failure_is_fatal,
         test_invalid_vllm_release_tag_is_fatal,

@@ -6,44 +6,33 @@ it, and `.github/copilot-instructions.md` points Copilot surfaces here. Keep
 shared instructions in this file and do not duplicate them in tool-specific
 files.
 
-## Required repository onboarding
+## Task-scoped discovery and evidence
 
-Before opening an issue, editing code, or opening a pull request:
+Use [Repository guide and change reasoning](docs/repository-guide.md) for
+pipeline boundaries, nontrivial changes, investigation, and validation.
+Consult the relevant sections of `README.md` and `CONTRIBUTING.md` when
+needed; a small documentation edit does not require full repository onboarding.
 
-1. Read [Repository guide and change reasoning](docs/repository-guide.md),
-   `README.md`, and the relevant section of `CONTRIBUTING.md`.
-2. Read [Contributor CI security workflow](docs/contributor-ci-security.md)
-   before changing workflows, scripts, `Dockerfile`, build inputs, locks,
-   checksums, or release automation.
-3. Inspect the working tree, the relevant implementation, its callers and
-   consumers, nearby tests, and recent history. Do not reason from one failing
-   line or workflow step in isolation.
-4. Search open and closed issues and pull requests, plus relevant Actions runs
-   when available. Link related work instead of creating an undocumented
-   duplicate.
-5. Classify the problem as repository build logic, automation, generated data,
-   runner or environment behavior, or upstream component behavior. Confirm
-   that it is in this repository's scope.
-6. Record the invariant, evidence, root cause or bounded hypothesis, affected
-   lifecycle stages, security impact, and validation plan before proposing a
-   change.
+For substantive defects, compatibility issues, or new issues, inspect the
+affected implementation, downstream consumers, relevant history, tests, open
+and closed issues/PRs, and Actions evidence where available. Distinguish build
+logic, automation, generated data, runner behavior, and upstream behavior.
+Ground issue reports in the exact affected version or commit, expected and
+actual behavior, reproduction evidence, and relevant logs or workflow URLs.
+Link related work rather than creating duplicates.
 
-Do not open an issue that lacks an exact affected version or commit, expected
-and actual behavior, reproduction evidence, and related logs or workflow URLs
-when they exist. Do not open a pull request until the failure is reproduced by
-a test or a documented manual check. A regression test must fail for the
-original reason and pass after the fix.
+## Verification and delivery
 
-Every behavior change must ship with a test. A pull request that changes
-behavior without adding or updating a test will not be merged. When a change
-has no testable behavior, say so explicitly in the pull request instead of
-leaving the test gap unaddressed.
+For behavior changes, reproduce defects with a failing test or documented
+manual check, add or update regression coverage, and verify the fix. Every
+behavior change must ship with a test; explain when a change has no testable
+behavior.
 
-Before finalizing a pull request, inspect the complete diff and changed-file
-list, run every applicable validation command, test the state produced by
-automation when generated files are involved, and update documentation and
-templates when the process or invariant changed. State any hardware-only or
-post-merge validation that could not run in the pull request.
+Review the complete diff and run the applicable checks from the repository
+guide. When automation generates files, validate the resulting repository
+state, not only the pre-update branch. Update documentation and templates when
+a process or invariant changes. State hardware-only or post-merge validation
+that could not run. Follow existing CI and review requirements.
 
 Before adding, removing, or changing a `versions.env` variable, read and follow
 [Adding or changing a versions.env input](CONTRIBUTING.md#adding-or-changing-a-versionsenv-input).

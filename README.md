@@ -116,6 +116,15 @@ Each release page lists the exact versions of every component.
 All pins live in [`versions.env`](versions.env). All lockfiles live in
 [`locks/`](locks/).
 
+B12X is no longer a separately versioned component. Upstream retired the
+standalone b12x distribution and moved the implementation into FlashInfer, so
+the `b12x` package and its compatibility namespace now ship bundled with the
+pinned FlashInfer revision. The runtime lock seeds `flashinfer-python[b12x]`
+at the FlashInfer version vLLM pins, which keeps every B12X dependency in the
+generated graph. Serving flags like `--moe-backend b12x` and the
+`VLLM_B12X_MOE_FP4_FORCE_A16` override keep working against that bundled
+implementation.
+
 ## Upstream first
 
 This repo is intended to stay close to upstream vLLM rather than become a

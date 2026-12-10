@@ -303,6 +303,10 @@ docker pull {tag_canonical}
 | **Target arch** | {arch_list} | - |
 | **GB10_BUILD** | {gb10_build} | - |
 | **Repo SHA** | {short_sha} | [{short_sha}](https://github.com/timothystewart6/vllm-gb10/commit/{full_sha}) |
+
+FlashInfer bundles the B12X kernels and compatibility namespace
+(`flashinfer-python[b12x]` in the runtime lock), so B12X is not a separately
+versioned component.
 """
     return textwrap.dedent(body)
 

@@ -123,7 +123,9 @@ pinned FlashInfer revision. The runtime lock seeds `flashinfer-python[b12x]`
 at the FlashInfer version vLLM pins, which keeps every B12X dependency in the
 generated graph. Serving flags like `--moe-backend b12x` and the
 `VLLM_B12X_MOE_FP4_FORCE_A16` override keep working against that bundled
-implementation.
+implementation. The GB10 smoke test checks ownership against the installed
+FlashInfer wheel and exercises vLLM's selected B12X FP8 linear kernel against
+a PyTorch reference.
 
 ## Upstream first
 

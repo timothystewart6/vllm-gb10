@@ -80,6 +80,9 @@ def test_b12x_is_no_longer_a_standalone_runtime_seed():
     metadata = read("scripts/render-metadata.sh")
 
     assert "b12x==" not in bump
+    runtime_section = bump.split("# 9. Generate locks/python-runtime.txt", 1)[1]
+    runtime_section = runtime_section.split("uv pip compile", 1)[0]
+    assert 'flashinfer-python[b12x]==${FLASHINFER_REF#v}' in runtime_section.splitlines()
     assert "B12X_VERSION" not in bump
     assert "B12X_VERSION" not in monitor
     assert "B12X_VERSION" not in build_args

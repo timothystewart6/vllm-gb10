@@ -51,35 +51,83 @@ echo "[2/6] B12X capability"
 python3 - <<'PYEOF'
 import importlib
 import importlib.metadata
-import sys
+from pathlib import Path
 
+import torch
+
+from vllm.config import KernelConfig, VllmConfig, set_current_vllm_config
+from vllm.model_executor.kernels.linear import (
+    B12xTensorFP8ScaledMMLinearKernel,
+    init_fp8_linear_kernel,
+)
+from vllm.model_executor.layers.quantization.utils.quant_utils import (
+    kFp8StaticTensorSym,
+)
 from vllm.utils import b12x as vllm_b12x
 
-if not vllm_b12x.has_b12x():
-    print("  vLLM has_b12x() is False; b12x backends would silently fall back", file=sys.stderr)
-    sys.exit(1)
+try:
+    standalone = importlib.metadata.version("b12x")
+except importlib.metadata.PackageNotFoundError:
+    pass
+else:
+    raise SystemExit(f"  standalone b12x distribution still installed: {standalone}")
 
+assert vllm_b12x.has_b12x(), "vLLM cannot find the B12X namespace"
 b12x = importlib.import_module("b12x")
-origin = getattr(getattr(b12x, "__spec__", None), "origin", "") or ""
-if "flashinfer" not in origin:
-    print(f"  b12x namespace not provided by flashinfer: {origin!r}", file=sys.stderr)
-    sys.exit(1)
+flashinfer = importlib.metadata.distribution("flashinfer-python")
+origin = Path(b12x.__file__).resolve()
+assert any(
+    flashinfer.locate_file(path).resolve() == origin
+    for path in flashinfer.files or ()
+    if path.name == origin.name
+), f"FlashInfer does not own the imported B12X implementation at {origin}"
 
-standalone = [d.version for d in importlib.metadata.distributions()
-              if (d.metadata.get("Name") or "").strip().lower() == "b12x"]
-if standalone:
-    print(f"  standalone b12x distribution still installed: {standalone}", file=sys.stderr)
-    sys.exit(1)
-
-for name in ("get_b12x_blockscaled", "get_b12x_intrinsics", "get_b12x_mxfp8_linear",
-             "get_b12x_tensor_fp8_linear", "get_b12x_fused_moe", "get_b12x_paged_attention"):
-    if getattr(vllm_b12x, name)() is None:
-        print(f"  vLLM b12x submodule accessor {name}() returned None", file=sys.stderr)
-        sys.exit(1)
+for dependency in ("cutlass.cute", "rich", "safetensors"):
+    importlib.import_module(dependency)
+for accessor in (
+    vllm_b12x.get_b12x_blockscaled,
+    vllm_b12x.get_b12x_intrinsics,
+    vllm_b12x.get_b12x_mxfp8_linear,
+    vllm_b12x.get_b12x_tensor_fp8_linear,
+    vllm_b12x.get_b12x_fused_moe,
+    vllm_b12x.get_b12x_paged_attention,
+):
+    assert accessor() is not None, f"vLLM could not load {accessor.__name__}()"
 
 print(f"  b12x namespace provided by flashinfer: {origin}")
+
+# Use vLLM's static tensor-FP8 dispatch and FlashInfer's 7x128 by 128x64
+# reference case. Exercise the same packed-weight warmup path as serving.
+config = VllmConfig(kernel_config=KernelConfig(linear_backend="b12x"))
+with torch.inference_mode(), set_current_vllm_config(config):
+    kernel = init_fp8_linear_kernel(
+        activation_quant_key=kFp8StaticTensorSym,
+        weight_quant_key=kFp8StaticTensorSym,
+        input_dtype=torch.bfloat16,
+        out_dtype=torch.bfloat16,
+        weight_shape=(64, 128),
+    )
+    assert isinstance(kernel, B12xTensorFP8ScaledMMLinearKernel), (
+        f"B12X requested but vLLM selected {type(kernel).__name__}"
+    )
+    torch.manual_seed(20260729)
+    source = torch.randn((7, 128), device="cuda", dtype=torch.bfloat16)
+    source = source.clamp(-4, 4).to(torch.float8_e4m3fn)
+    weight = torch.randn((128, 64), device="cuda", dtype=torch.bfloat16)
+    weight = weight.clamp(-4, 4).to(torch.float8_e4m3fn)
+    scale = torch.tensor(0.0002, dtype=torch.float32, device="cuda")
+    layer = torch.nn.Module()
+    layer.weight = torch.nn.Parameter(weight, requires_grad=False)
+    layer.weight_scale = torch.nn.Parameter(scale, requires_grad=False)
+    layer.input_scale = torch.nn.Parameter(torch.ones_like(scale), requires_grad=False)
+    kernel.process_weights_after_loading(layer)
+    kernel.get_b12x_warmup_unit(layer, (7,), torch.bfloat16).compile()
+    actual = kernel.apply_weights(layer, source.to(torch.bfloat16))
+    expected = (source.float() @ weight.float()) * scale
+    torch.testing.assert_close(actual, expected.to(torch.bfloat16), rtol=1e-2, atol=2e-3)
+    print(f"  {type(kernel).__name__}: warmup and CUDA output match the FP8 reference")
 PYEOF
-pass "FlashInfer owns b12x namespace; all vLLM b12x submodules resolve; no standalone b12x"
+pass "FlashInfer owns B12X and vLLM executes the selected B12X FP8 kernel"
 
 # -----------------------------------------------------------------
 # 3. CUDA availability

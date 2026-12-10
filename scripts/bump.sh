@@ -353,6 +353,13 @@ tilelang==${TILELANG_VERSION}
 numba==${NUMBA_VERSION}
 bitsandbytes==${BITSANDBYTES_VERSION}
 accelerate==${ACCELERATE_VERSION}
+# FlashInfer's native B12X extra. The standalone b12x distribution is retired;
+# FlashInfer now provides the b12x implementation and compatibility namespace.
+# Naming the extra merges its dependencies (cutlass-dsl, rich, safetensors)
+# into the lock at the FlashInfer version vLLM pins, so the runtime graph keeps
+# every B12X dependency even though the Dockerfile installs locally built wheels
+# with --no-deps.
+flashinfer-python[b12x]==${FLASHINFER_REF#v}
 quack-kernels==${QUACK_KERNELS_VERSION}
 # Seed Transformers explicitly so check-updates.sh can select a recent release
 # that satisfies the range in vLLM's common requirements.

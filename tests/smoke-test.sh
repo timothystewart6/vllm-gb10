@@ -29,7 +29,7 @@ echo
 # -----------------------------------------------------------------
 # 1. Python imports
 # -----------------------------------------------------------------
-echo "[1/5] Python imports"
+echo "[1/6] Python imports"
 python3 - <<'PYEOF'
 import sys, importlib
 
@@ -44,10 +44,48 @@ PYEOF
 pass "torch / vllm / flashinfer / b12x all importable"
 
 # -----------------------------------------------------------------
-# 2. CUDA availability
+# 2. B12X capability: FlashInfer-owned namespace, no silent fallback
 # -----------------------------------------------------------------
 echo
-echo "[2/5] CUDA availability"
+echo "[2/6] B12X capability"
+python3 - <<'PYEOF'
+import importlib
+import importlib.metadata
+import sys
+
+from vllm.utils import b12x as vllm_b12x
+
+if not vllm_b12x.has_b12x():
+    print("  vLLM has_b12x() is False; b12x backends would silently fall back", file=sys.stderr)
+    sys.exit(1)
+
+b12x = importlib.import_module("b12x")
+origin = getattr(getattr(b12x, "__spec__", None), "origin", "") or ""
+if "flashinfer" not in origin:
+    print(f"  b12x namespace not provided by flashinfer: {origin!r}", file=sys.stderr)
+    sys.exit(1)
+
+standalone = [d.version for d in importlib.metadata.distributions()
+              if (d.metadata.get("Name") or "").strip().lower() == "b12x"]
+if standalone:
+    print(f"  standalone b12x distribution still installed: {standalone}", file=sys.stderr)
+    sys.exit(1)
+
+for name in ("get_b12x_blockscaled", "get_b12x_intrinsics", "get_b12x_mxfp8_linear",
+             "get_b12x_tensor_fp8_linear", "get_b12x_fused_moe", "get_b12x_paged_attention"):
+    if getattr(vllm_b12x, name)() is None:
+        print(f"  vLLM b12x submodule accessor {name}() returned None", file=sys.stderr)
+        sys.exit(1)
+
+print(f"  b12x namespace provided by flashinfer: {origin}")
+PYEOF
+pass "FlashInfer owns b12x namespace; all vLLM b12x submodules resolve; no standalone b12x"
+
+# -----------------------------------------------------------------
+# 3. CUDA availability
+# -----------------------------------------------------------------
+echo
+echo "[3/6] CUDA availability"
 python3 - <<'PYEOF'
 import sys, torch
 
@@ -66,10 +104,10 @@ PYEOF
 pass "CUDA visible"
 
 # -----------------------------------------------------------------
-# 3. NCCL symlink points at the Spark-aware library
+# 4. NCCL symlink points at the Spark-aware library
 # -----------------------------------------------------------------
 echo
-echo "[3/5] NCCL symlink"
+echo "[4/6] NCCL symlink"
 python3 - <<'PYEOF'
 import os, sys
 
@@ -98,10 +136,10 @@ PYEOF
 pass "NCCL symlink targets Spark-aware library"
 
 # -----------------------------------------------------------------
-# 4. Build artifacts present inside the image
+# 5. Build artifacts present inside the image
 # -----------------------------------------------------------------
 echo
-echo "[4/5] Build artifacts"
+echo "[5/6] Build artifacts"
 for f in \
     /workspace/build-artifacts/wheel-sha256.txt \
     /workspace/build-artifacts/nccl-sha256.txt \
@@ -122,10 +160,10 @@ echo "  -- build-metadata.yaml (first 8 lines) --"
 head -8 /workspace/build-metadata.yaml
 
 # -----------------------------------------------------------------
-# 5. vllm --version sanity
+# 6. vllm --version sanity
 # -----------------------------------------------------------------
 echo
-echo "[5/5] vllm --version"
+echo "[6/6] vllm --version"
 python3 -m vllm.scripts --help > /dev/null 2>&1 || true
 python3 -c "import vllm; print('  vllm:', vllm.__version__)"
 pass "vllm module loads cleanly"

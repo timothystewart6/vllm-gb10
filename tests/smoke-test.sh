@@ -29,7 +29,7 @@ echo
 # -----------------------------------------------------------------
 # 1. Python imports
 # -----------------------------------------------------------------
-echo "[1/5] Python imports"
+echo "[1/6] Python imports"
 python3 - <<'PYEOF'
 import sys, importlib
 
@@ -44,10 +44,96 @@ PYEOF
 pass "torch / vllm / flashinfer / b12x all importable"
 
 # -----------------------------------------------------------------
-# 2. CUDA availability
+# 2. B12X capability: FlashInfer-owned namespace, no silent fallback
 # -----------------------------------------------------------------
 echo
-echo "[2/5] CUDA availability"
+echo "[2/6] B12X capability"
+python3 - <<'PYEOF'
+import importlib
+import importlib.metadata
+from pathlib import Path
+
+import torch
+
+from vllm.config import KernelConfig, VllmConfig, set_current_vllm_config
+from vllm.model_executor.kernels.linear import (
+    B12xTensorFP8ScaledMMLinearKernel,
+    init_fp8_linear_kernel,
+)
+from vllm.model_executor.layers.quantization.utils.quant_utils import (
+    kFp8StaticTensorSym,
+)
+from vllm.utils import b12x as vllm_b12x
+
+try:
+    standalone = importlib.metadata.version("b12x")
+except importlib.metadata.PackageNotFoundError:
+    pass
+else:
+    raise SystemExit(f"  standalone b12x distribution still installed: {standalone}")
+
+assert vllm_b12x.has_b12x(), "vLLM cannot find the B12X namespace"
+b12x = importlib.import_module("b12x")
+flashinfer = importlib.metadata.distribution("flashinfer-python")
+origin = Path(b12x.__file__).resolve()
+assert any(
+    flashinfer.locate_file(path).resolve() == origin
+    for path in flashinfer.files or ()
+    if path.name == origin.name
+), f"FlashInfer does not own the imported B12X implementation at {origin}"
+
+for dependency in ("cutlass.cute", "rich", "safetensors"):
+    importlib.import_module(dependency)
+for accessor in (
+    vllm_b12x.get_b12x_blockscaled,
+    vllm_b12x.get_b12x_intrinsics,
+    vllm_b12x.get_b12x_mxfp8_linear,
+    vllm_b12x.get_b12x_tensor_fp8_linear,
+    vllm_b12x.get_b12x_fused_moe,
+    vllm_b12x.get_b12x_paged_attention,
+):
+    assert accessor() is not None, f"vLLM could not load {accessor.__name__}()"
+
+print(f"  b12x namespace provided by flashinfer: {origin}")
+
+# Use vLLM's static tensor-FP8 dispatch and FlashInfer's 7x128 by 128x64
+# reference case. Exercise the same packed-weight warmup path as serving.
+config = VllmConfig(kernel_config=KernelConfig(linear_backend="b12x"))
+with torch.inference_mode(), set_current_vllm_config(config):
+    kernel = init_fp8_linear_kernel(
+        activation_quant_key=kFp8StaticTensorSym,
+        weight_quant_key=kFp8StaticTensorSym,
+        input_dtype=torch.bfloat16,
+        out_dtype=torch.bfloat16,
+        weight_shape=(64, 128),
+    )
+    assert isinstance(kernel, B12xTensorFP8ScaledMMLinearKernel), (
+        f"B12X requested but vLLM selected {type(kernel).__name__}"
+    )
+    torch.manual_seed(20260729)
+    source = torch.randn((7, 128), device="cuda", dtype=torch.bfloat16)
+    source = source.clamp(-4, 4).to(torch.float8_e4m3fn)
+    weight = torch.randn((128, 64), device="cuda", dtype=torch.bfloat16)
+    weight = weight.clamp(-4, 4).to(torch.float8_e4m3fn)
+    scale = torch.tensor(0.0002, dtype=torch.float32, device="cuda")
+    layer = torch.nn.Module()
+    layer.weight = torch.nn.Parameter(weight, requires_grad=False)
+    layer.weight_scale = torch.nn.Parameter(scale, requires_grad=False)
+    layer.input_scale = torch.nn.Parameter(torch.ones_like(scale), requires_grad=False)
+    kernel.process_weights_after_loading(layer)
+    kernel.get_b12x_warmup_unit(layer, (7,), torch.bfloat16).compile()
+    actual = kernel.apply_weights(layer, source.to(torch.bfloat16))
+    expected = (source.float() @ weight.float()) * scale
+    torch.testing.assert_close(actual, expected.to(torch.bfloat16), rtol=1e-2, atol=2e-3)
+    print(f"  {type(kernel).__name__}: warmup and CUDA output match the FP8 reference")
+PYEOF
+pass "FlashInfer owns B12X and vLLM executes the selected B12X FP8 kernel"
+
+# -----------------------------------------------------------------
+# 3. CUDA availability
+# -----------------------------------------------------------------
+echo
+echo "[3/6] CUDA availability"
 python3 - <<'PYEOF'
 import sys, torch
 
@@ -66,10 +152,10 @@ PYEOF
 pass "CUDA visible"
 
 # -----------------------------------------------------------------
-# 3. NCCL symlink points at the Spark-aware library
+# 4. NCCL symlink points at the Spark-aware library
 # -----------------------------------------------------------------
 echo
-echo "[3/5] NCCL symlink"
+echo "[4/6] NCCL symlink"
 python3 - <<'PYEOF'
 import os, sys
 
@@ -98,10 +184,10 @@ PYEOF
 pass "NCCL symlink targets Spark-aware library"
 
 # -----------------------------------------------------------------
-# 4. Build artifacts present inside the image
+# 5. Build artifacts present inside the image
 # -----------------------------------------------------------------
 echo
-echo "[4/5] Build artifacts"
+echo "[5/6] Build artifacts"
 for f in \
     /workspace/build-artifacts/wheel-sha256.txt \
     /workspace/build-artifacts/nccl-sha256.txt \
@@ -122,10 +208,10 @@ echo "  -- build-metadata.yaml (first 8 lines) --"
 head -8 /workspace/build-metadata.yaml
 
 # -----------------------------------------------------------------
-# 5. vllm --version sanity
+# 6. vllm --version sanity
 # -----------------------------------------------------------------
 echo
-echo "[5/5] vllm --version"
+echo "[6/6] vllm --version"
 python3 -m vllm.scripts --help > /dev/null 2>&1 || true
 python3 -c "import vllm; print('  vllm:', vllm.__version__)"
 pass "vllm module loads cleanly"

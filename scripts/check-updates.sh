@@ -385,18 +385,6 @@ if matches:
 ' "${pkg}"
 }
 
-vllm_b12x_version() {
-  local ref="$1"
-  local setup_py
-  if ! setup_py=$(curl -fsSL \
-      "https://raw.githubusercontent.com/vllm-project/vllm/refs/tags/${ref}/setup.py" \
-      2>/dev/null); then
-    log "Could not fetch vLLM setup.py for ${ref}."
-    return 1
-  fi
-  printf '%s' "${setup_py}" | python3 "${REPO_ROOT}/scripts/vllm_optional_extras.py" /dev/stdin
-}
-
 pypi_latest_compatible() {
   local pkg="$1"
   local requirement="$2"
@@ -556,31 +544,6 @@ load_vllm_reqs "${VLLM_TARGET}"
 # dependency PR when an upstream release moves one of those source paths.
 log "Validating vLLM ${VLLM_TARGET} source layout..."
 bash "${REPO_ROOT}/scripts/validate-vllm-source-layout.sh" --tag "${VLLM_TARGET}"
-
-# B12X is a GB10-specific vLLM optional extra, not a normal CUDA requirement.
-# Follow vLLM's declared B12X version unless a demonstrated compatibility
-# conflict requires an explicit override in b12x_compatibility.py.
-B12X_UPSTREAM_VERSION=$(vllm_b12x_version "${VLLM_TARGET}") || {
-  log "Could not determine the B12X version declared by vLLM ${VLLM_TARGET}."
-  exit 1
-}
-B12X_TARGET=$(python3 "${REPO_ROOT}/scripts/b12x_compatibility.py" \
-  --vllm-ref "${VLLM_TARGET}" \
-  --upstream-version "${B12X_UPSTREAM_VERSION}") || {
-  log "Could not determine the B12X version for ${VLLM_TARGET}."
-  exit 1
-}
-if [[ "${B12X_VERSION}" != "${B12X_TARGET}" ]]; then
-  printf '%s %-30s current=%-20s compatible=%s (vLLM extra=%s)\n' \
-    "${OUT}" "B12X (B12X_VERSION)" "${B12X_VERSION}" "${B12X_TARGET}" "${B12X_UPSTREAM_VERSION}"
-  UPDATES=$((UPDATES + 1))
-  if [[ "${DO_UPDATE}" -eq 1 ]]; then
-    update_env "B12X_VERSION" "${B12X_TARGET}"
-  fi
-else
-  printf '%s %-30s current=%-20s (vLLM extra=%s)\n' \
-    "${OK}" "B12X (B12X_VERSION)" "${B12X_VERSION}" "${B12X_UPSTREAM_VERSION}"
-fi
 
 NCCL_LATEST=$(gh_latest_tag "NVIDIA/nccl")
 report "NCCL (NCCL_REF)" "NCCL_REF" "${NCCL_REF}" "${NCCL_LATEST}"

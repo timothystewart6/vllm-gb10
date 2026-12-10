@@ -30,7 +30,6 @@ assert VERSIONS_DIFF_SPEC.loader is not None
 VERSIONS_DIFF_SPEC.loader.exec_module(VERSIONS_DIFF)
 
 MONITOR_FIXTURE_BASELINE = {
-    "B12X_VERSION": "1.5.0",
     "CUDA_BASE_DIGEST": (
         "sha256:a5b6256e470196fc1d5f8f62139d57d3662867746dfe1cb"
         "352d7652024047020"
@@ -78,12 +77,7 @@ if "raw.githubusercontent.com" in url:
     empty_helper = os.environ.get("FAKE_EMPTY_VLLM_HELPER")
     if empty_helper and url.endswith(f"/{empty_helper}"):
         sys.exit(0)
-    if url.endswith("/setup.py"):
-        print(os.environ.get(
-            "FAKE_B12X_SETUP",
-            "setup(name='vllm', extras_require={'b12x': ['b12x==1.3.0']})",
-        ))
-    elif "/requirements/common.txt" in url:
+    if "/requirements/common.txt" in url:
         print(os.environ.get("FAKE_COMMON_REQUIREMENTS", "transformers>=4.45.0"))
     elif os.environ.get("FAKE_REQUIREMENTS") and "/requirements/build/" not in url:
         print(os.environ["FAKE_REQUIREMENTS"])
@@ -220,20 +214,6 @@ def setup_case(directory, source_versions=None):
         root / "scripts",
     )
     shutil.copy2(SOURCE_ROOT / "scripts" / "versions_env.py", root / "scripts")
-    shutil.copy2(
-        SOURCE_ROOT / "scripts" / "vllm_optional_extras.py", root / "scripts"
-    )
-    compatibility = root / "scripts" / "b12x_compatibility.py"
-    shutil.copy2(SOURCE_ROOT / "scripts" / "b12x_compatibility.py", compatibility)
-    compatibility.write_text(
-        compatibility.read_text(encoding="utf-8").replace(
-            'OVERRIDES = {',
-            'OVERRIDES = {\n    "v0.26.0": ("1.3.0", "1.5.0"),\n'
-            '    "v0.27.0rc1": ("1.3.0", "1.5.0"),\n',
-            1,
-        ),
-        encoding="utf-8",
-    )
     versions = root / "versions.env"
     if source_versions is None:
         shutil.copy2(SOURCE_ROOT / "versions.env", versions)
@@ -511,62 +491,10 @@ def test_instanttensor_unsupported_requirement_fails_closed():
         assert "unsupported requirement specifier" in result.stderr
 
 
-def test_b12x_uses_overrides_only_when_needed_and_follows_upstream_by_default():
-    source_versions = (SOURCE_ROOT / "versions.env").read_text(encoding="utf-8")
-    source_b12x = parse_env(SOURCE_ROOT / "versions.env")["B12X_VERSION"]
-
-    with tempfile.TemporaryDirectory() as directory:
-        root, env = setup_case(
-            directory,
-            source_versions.replace(
-                f"B12X_VERSION={source_b12x}", "B12X_VERSION=1.3.0"
-            ),
-        )
-        result = run_check(root, env, "--update")
-
-        assert result.returncode == 0, result.stderr
-        assert parse_env(root / "versions.env")["B12X_VERSION"] == "1.5.0"
-        assert "B12X (B12X_VERSION)" in result.stdout
-
-    with tempfile.TemporaryDirectory() as directory:
-        root, env = setup_case(directory, source_versions)
-        env["FAKE_VLLM_TAG"] = "v0.31.0"
-        result = run_check(root, env)
-
-        assert result.returncode == 0, result.stderr
-        assert "(vLLM extra=1.3.0)" in result.stdout
-        assert "follows vLLM extra" not in result.stdout
-
-    with tempfile.TemporaryDirectory() as directory:
-        root, env = setup_case(directory, source_versions)
-        env["FAKE_VLLM_TAG"] = "v0.33.0"
-        env["FAKE_B12X_SETUP"] = (
-            "setup(name='vllm', extras_require={'b12x': ['b12x==1.4.0']})"
-        )
-        result = run_check(root, env, "--update")
-
-        assert result.returncode == 0, result.stderr
-        assert parse_env(root / "versions.env")["B12X_VERSION"] == "1.4.0"
-        assert "B12X (B12X_VERSION)" in result.stdout
-
-    with tempfile.TemporaryDirectory() as directory:
-        root, env = setup_case(directory, source_versions)
-        env["FAKE_B12X_SETUP"] = "setup(name='vllm', extras_require={})"
-        before = (root / "versions.env").read_bytes()
-        result = run_check(root, env, "--update")
-
-        assert result.returncode != 0
-        assert "Could not determine the B12X version" in result.stderr
-        assert (root / "versions.env").read_bytes() == before
-
-
-def test_vllm_032_update_follows_the_reviewed_upstream_b12x_pin():
+def test_vllm_032_update_applies_requirements_and_validates_result():
     with tempfile.TemporaryDirectory() as directory:
         root, env = setup_case(directory)
         env["FAKE_VLLM_TAG"] = "v0.32.0"
-        env["FAKE_B12X_SETUP"] = (
-            "setup(name='vllm', extras_require={'b12x': ['b12x==1.5.1']})"
-        )
         env["FAKE_REQUIREMENTS"] = MONITOR_FIXTURE_REQUIREMENTS.replace(
             "instanttensor>=0.1.9", "instanttensor>=0.2.2"
         )
@@ -578,9 +506,7 @@ def test_vllm_032_update_follows_the_reviewed_upstream_b12x_pin():
         assert result.returncode == 0, result.stderr
         values = parse_env(root / "versions.env")
         assert values["VLLM_REF"] == "v0.32.0"
-        assert values["B12X_VERSION"] == "1.5.1"
         assert values["INSTANTTENSOR_VERSION"] == "0.2.2"
-        assert "compatible=1.5.1 (vLLM extra=1.5.1)" in result.stdout
         validation = subprocess.run(
             [
                 "python3",
@@ -595,19 +521,30 @@ def test_vllm_032_update_follows_the_reviewed_upstream_b12x_pin():
         assert validation.returncode == 0, validation.stderr
 
 
-def test_declared_b12x_version_overrides_the_inherited_monitor_value():
+def test_vllm_035_update_lands_cleanly():
+    # Regression for the check-updates job failure on the v0.35.0 update.
+    # The update must land without any vLLM optional-extra parsing.
     with tempfile.TemporaryDirectory() as directory:
         root, env = setup_case(directory)
-        env["B12X_VERSION"] = "99.99.99"
-        env["FAKE_B12X_SETUP"] = (
-            "setup(name='vllm', extras_require={'b12x': ['b12x==1.3.0']})"
-        )
+        env["FAKE_VLLM_TAG"] = "v0.35.0"
 
         result = run_check(root, env, "--update")
 
         assert result.returncode == 0, result.stderr
-        assert "B12X (B12X_VERSION)" in result.stdout
-        assert parse_env(root / "versions.env")["B12X_VERSION"] == "1.5.0"
+        values = parse_env(root / "versions.env")
+        assert values["VLLM_REF"] == "v0.35.0"
+        validation = subprocess.run(
+            [
+                "python3",
+                str(root / "scripts" / "versions_env.py"),
+                str(root / "versions.env"),
+            ],
+            cwd=Path(directory),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert validation.returncode == 0, validation.stderr
 
 
 def test_transformers_drift_is_detected_and_bumped():
@@ -1288,9 +1225,8 @@ def main():
         test_instanttensor_duplicate_requirements_fail_closed,
         test_instanttensor_without_compatible_release_fails_closed,
         test_instanttensor_unsupported_requirement_fails_closed,
-        test_b12x_uses_overrides_only_when_needed_and_follows_upstream_by_default,
-        test_vllm_032_update_follows_the_reviewed_upstream_b12x_pin,
-        test_declared_b12x_version_overrides_the_inherited_monitor_value,
+        test_vllm_032_update_applies_requirements_and_validates_result,
+        test_vllm_035_update_lands_cleanly,
         test_transformers_drift_is_detected_and_bumped,
         test_transformers_update_respects_vllm_upper_bound,
         test_transformers_compatible_pin_is_current_even_when_pypi_is_newer,

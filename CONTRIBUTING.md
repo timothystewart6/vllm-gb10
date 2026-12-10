@@ -168,20 +168,6 @@ branch `GB10_BUILD` value does not override trusted build-number policy.
 Never weaken the trusted-main execution boundary to make a new variable easier
 to bootstrap.
 
-### GB10-relevant vLLM optional extras
-
-Normal CUDA requirements are not the same as vLLM optional extras. This image
-tracks only explicitly reviewed GB10 runtime extras. An enabled extra must be
-represented by a first-class `versions.env` input, checked against the selected
-vLLM source without executing upstream packaging code, seeded into a generated
-lockfile, and included in build and release metadata.
-
-The current policy covers B12X only. It does not imply support for unrelated
-vLLM extras. B12X follows the version declared by vLLM by default, and the
-normal dependency resolver determines whether that graph is compatible. Keep
-an explicit override only for a demonstrated conflict, with a regression test
-and the supporting dependency evidence. See [issue 160](https://github.com/timothystewart6/vllm-gb10/issues/160).
-
 ### Maintainer approval flow
 
 Contributor code is not executed by `run-bump.yaml`. The workflow imports only

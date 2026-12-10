@@ -69,19 +69,24 @@ def test_transformers_is_a_monitored_runtime_seed():
     assert 'pypi_latest "transformers"' in monitor
 
 
-def test_b12x_is_a_fail_closed_runtime_seed():
+def test_b12x_is_no_longer_a_standalone_runtime_seed():
+    # b12x is bundled inside flashinfer-python, so it is no longer a
+    # first-class versions.env seed and must not be part of lock generation,
+    # update detection, or build metadata. It stays importable at runtime
+    # through flashinfer, which smoke-test.sh still checks.
     bump = read("scripts/bump.sh")
     monitor = read("scripts/check-updates.sh")
+    build_args = read("scripts/build-args.sh")
+    metadata = read("scripts/render-metadata.sh")
 
-    assert 'b12x==%s' in bump
-    assert '"${B12X_VERSION}" >> "${TMP_RUNTIME}"' in bump
-    assert 'vllm_optional_extras.py' in monitor
-    assert 'b12x_compatibility.py' in bump
-    assert 'b12x_compatibility.py' in monitor
-    assert 'update_env "B12X_VERSION"' in monitor
-
-    smoke_test = read("tests/smoke-test.sh")
-    assert '"b12x"' in smoke_test
+    assert "b12x==" not in bump
+    runtime_section = bump.split("# 9. Generate locks/python-runtime.txt", 1)[1]
+    runtime_section = runtime_section.split("uv pip compile", 1)[0]
+    assert 'flashinfer-python[b12x]==${FLASHINFER_REF#v}' in runtime_section.splitlines()
+    assert "B12X_VERSION" not in bump
+    assert "B12X_VERSION" not in monitor
+    assert "B12X_VERSION" not in build_args
+    assert "b12x" not in metadata
 
 
 def test_vllm_audio_extra_is_a_runtime_seed():
@@ -161,7 +166,7 @@ def main():
         test_lock_generation_and_runtime_use_the_same_indexes,
         test_quack_is_pinned_for_cutlass_dsl_compatibility,
         test_transformers_is_a_monitored_runtime_seed,
-        test_b12x_is_a_fail_closed_runtime_seed,
+        test_b12x_is_no_longer_a_standalone_runtime_seed,
         test_vllm_audio_extra_is_a_runtime_seed,
         test_instanttensor_supports_vllm_copy_api,
         test_random_lock_paths_are_normalized,

@@ -67,7 +67,6 @@
           "--moe-backend=humming",
           "--linear-backend=humming",
           "--mamba-backend=flashinfer",
-          "--mamba-cache-mode=align",
           "--mamba-ssu-algorithm=simple",
           "--reasoning-parser=nemotron_v3",
           "--tool-call-parser=qwen3_coder",

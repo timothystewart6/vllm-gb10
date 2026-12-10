@@ -103,7 +103,6 @@ runtime_seeds:
   instanttensor: "${INSTANTTENSOR_VERSION}"
   bitsandbytes: "${BITSANDBYTES_VERSION}"
   accelerate: "${ACCELERATE_VERSION}"
-  b12x: "${B12X_VERSION}"
   quack_kernels: "${QUACK_KERNELS_VERSION}"
   transformers: "${TRANSFORMERS_VERSION}"
 

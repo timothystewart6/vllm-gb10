@@ -21,7 +21,6 @@ BASE_TEXT = (ROOT / "versions.env").read_text(encoding="utf-8")
 BASE_VALUES = VALIDATOR.parse_versions_env(BASE_TEXT)
 
 VALID_REPLACEMENTS = {
-    "B12X_VERSION": "9.8.7",
     "CUDA_BASE_DIGEST": "sha256:" + "1" * 64,
     "FLASHINFER_REF": "v9.8.7",
     "INSTANTTENSOR_VERSION": "9.8.7",

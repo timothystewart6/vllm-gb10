@@ -10,7 +10,6 @@ from versions_env import VersionsEnvError, parse_versions_env
 
 
 ALLOWED_UPDATE_KEYS = {
-    "B12X_VERSION",
     "CUDA_BASE_DIGEST",
     "FLASHINFER_REF",
     "INSTANTTENSOR_VERSION",

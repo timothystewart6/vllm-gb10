@@ -53,9 +53,9 @@ def test_every_schema_key_is_emitted_as_a_build_argument():
         f"unexpected={sorted(emitted - VERSIONS_ENV.EXPECTED_KEYS)}"
     )
 
-    assert "B12X_VERSION" in VERSIONS_ENV.REQUIRED_KEYS
-    assert "B12X_VERSION" in VERSIONS_ENV.parse_versions_env(read("versions.env"))
-    assert "_arg B12X_VERSION" in build_args
+    assert "B12X_VERSION" not in VERSIONS_ENV.EXPECTED_KEYS
+    assert "B12X_VERSION" not in VERSIONS_ENV.parse_versions_env(read("versions.env"))
+    assert "_arg B12X_VERSION" not in build_args
 
 
 def test_every_version_has_a_label_and_release_metadata():

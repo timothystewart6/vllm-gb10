@@ -143,18 +143,6 @@ log "  VLLM_COMMIT=${VLLM_COMMIT}"
 log "Validating vLLM source layout at ${VLLM_COMMIT}..."
 bash "${REPO_ROOT}/scripts/validate-vllm-source-layout.sh" --commit "${VLLM_COMMIT}"
 
-log "Resolving B12X version for vLLM ${VLLM_COMMIT}..."
-B12X_UPSTREAM_VERSION=$(curl -fsSL --retry 3 \
-  "https://raw.githubusercontent.com/vllm-project/vllm/${VLLM_COMMIT}/setup.py" \
-  | python3 "${REPO_ROOT}/scripts/vllm_optional_extras.py" /dev/stdin) \
-  || die "Could not determine the B12X version declared by vLLM ${VLLM_COMMIT}."
-B12X_EXPECTED_VERSION=$(python3 "${REPO_ROOT}/scripts/b12x_compatibility.py" \
-  --vllm-ref "${VLLM_REF}" \
-  --upstream-version "${B12X_UPSTREAM_VERSION}") \
-  || die "Could not determine the B12X version for ${VLLM_REF}."
-[[ "${B12X_VERSION}" == "${B12X_EXPECTED_VERSION}" ]] \
-  || die "B12X_VERSION=${B12X_VERSION} does not match the resolved B12X version (${B12X_EXPECTED_VERSION})."
-
 log "Resolving FLASHINFER_COMMIT for ${FLASHINFER_REF}..."
 FLASHINFER_COMMIT=$(resolve_git_sha "${FLASHINFER_REPO}" "${FLASHINFER_REF}")
 log "  FLASHINFER_COMMIT=${FLASHINFER_COMMIT}"
@@ -370,8 +358,6 @@ quack-kernels==${QUACK_KERNELS_VERSION}
 # that satisfies the range in vLLM's common requirements.
 transformers==${TRANSFORMERS_VERSION}
 REQS
-
-printf 'b12x==%s\n' "${B12X_VERSION}" >> "${TMP_RUNTIME}"
 
 # vLLM's "audio" extra, as declared by extras_require["audio"] in vLLM's
 # setup.py at VLLM_COMMIT. Unversioned here because vLLM does not pin them

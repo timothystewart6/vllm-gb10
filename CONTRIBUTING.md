@@ -40,6 +40,31 @@ You do not need to SSH into the Spark or run anything locally.
 
 **Do not edit lockfiles by hand.** They are generated outputs.
 
+### Build trigger reliability
+
+The image build is normally triggered by a push to `main` that touches
+`versions.env`, `locks/`, the `Dockerfile`, build scripts, or `checksums/`.
+GitHub evaluates that `paths` filter on a best-effort basis, and a push can
+be recorded while the filtered workflow never runs. This happened on
+2026-12-10: the dependency PRs #188 and #189 merged with build-relevant
+changes and `build-image.yaml` never fired for either head, leaving the
+published image silently stale.
+
+The hourly `Check build freshness` workflow is the safety net. It compares
+`main`'s head with the latest successful `build-image.yaml` run, using the
+same paths filter as the build workflow, and re-dispatches the trusted
+build when a build-relevant change has no successful build. If a build is
+already in flight it waits for the next tick. The workflow fails loudly
+instead of staying silent when:
+
+- a dispatch did not materialize as a workflow run;
+- `main` is stale behind a failed or cancelled build attempt for its head.
+
+When the freshness check is red because of a failed build attempt, review
+or re-run the failed `Build vllm-gb10 image` run; the guard deliberately
+does not retry a persistently failing build on a loop. Do not rely on the
+push trigger alone when validating a post-merge state.
+
 ### Adding an apt package
 
 Adding a system package to the Docker build is rare. It is only justified when

@@ -29,7 +29,6 @@ file.
 | Trusted generation | `.github/workflows/run-bump.yaml` and `scripts/bump.sh` | Resolves reviewed refs and regenerates locks on DGX Spark |
 | Image definition | `Dockerfile`, `scripts/build-args.sh`, `locks/`, and `checksums/` | Converts validated inputs into reproducible build layers |
 | Build and verification | `.github/workflows/build-image.yaml` and `.github/workflows/verify-reproducible.yaml` | Builds trusted `main`, runs smoke checks, and verifies output |
-| Trigger guard | `.github/workflows/check-build-freshness.yaml` and `scripts/check-build-freshness.py` | Detects missed image-build dispatches on `main` and re-dispatches the trusted build |
 | Release output | `.github/workflows/create-release.yaml`, `scripts/render-metadata.sh`, and `scripts/generate-release-notes.sh` | Publishes tags, metadata, and release notes |
 | Contracts | `tests/test-*.py` | Derives cross-layer completeness and security requirements |
 | Trust model | `docs/contributor-ci-security.md` | Separates untrusted PR data from persistent runners and credentials |
@@ -41,7 +40,6 @@ Start by writing the invariant that failed. Examples include:
 - one `versions.env` input produces one validated and reproducible image;
 - a monitored value change reaches build accounting, generation, build
   arguments, metadata, and release output;
-- every build-relevant change on `main` has a successful image build, or the freshness guard fails loudly;
 - untrusted pull request code never runs on a persistent runner;
 - reviewed declarative data is applied only to the exact approved commit;
 - generated output changes only its documented allowlist;

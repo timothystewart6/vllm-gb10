@@ -58,7 +58,6 @@ lockfiles.
 | Generated lockfiles | Untrusted output until reviewed | Integration PR |
 | Write token | Trusted workflow steps only | GB10 runner after no contributor code has executed |
 | Merged `main` code | Trusted by repository review policy | GB10 build and smoke-test jobs |
-| Freshness guard (`check-build-freshness.yaml`) | Trusted `main` code and Actions run metadata only | GitHub-hosted runner with `contents: read` + `actions: write`; dispatches the trusted build, never runs on Spark |
 
 The workflow does not sandbox arbitrary code that a maintainer has merged.
 Containing malicious code that passed review requires ephemeral or separately

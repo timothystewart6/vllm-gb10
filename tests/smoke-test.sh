@@ -44,10 +44,49 @@ PYEOF
 pass "torch / vllm / flashinfer / b12x all importable"
 
 # -----------------------------------------------------------------
-# 2. B12X capability: FlashInfer-owned namespace, no silent fallback
+# 2. CUDA availability: init, allocation, and a real matmul
+#
+# Runs ahead of every GPU-dependent backend check so a host/driver/
+# container-runtime failure is reported here instead of surfacing later
+# as an opaque backend error (the v0.35.0 verify failure reported
+# "No CUDA GPUs are available" from inside the B12X capability probe
+# while the host GPU required a reset).
 # -----------------------------------------------------------------
 echo
-echo "[2/6] B12X capability"
+echo "[2/6] CUDA availability"
+python3 - <<'PYEOF'
+import sys, torch
+
+if not torch.cuda.is_available():
+    print("  CUDA not available", file=sys.stderr)
+    sys.exit(1)
+
+n = torch.cuda.device_count()
+for i in range(n):
+    name = torch.cuda.get_device_name(i)
+    cap  = torch.cuda.get_device_capability(i)
+    print(f"  gpu{i}: {name}  capability={cap[0]}.{cap[1]}")
+    if cap[0] != 12:
+        print(f"  WARNING: expected compute capability 12.x (GB10/sm_121a), got {cap[0]}.{cap[1]}")
+
+# Prove the device can actually initialize and run work, not merely
+# enumerate. A host GPU stuck in an error state can still report
+# is_available()=True and device_count()=1 while cuda init fails.
+torch.cuda.init()
+tensor = torch.ones((256, 256), device="cuda", dtype=torch.bfloat16)
+product = tensor @ tensor
+torch.cuda.synchronize()
+assert product.shape == (256, 256), "GPU matmul returned an unexpected shape"
+assert torch.all(product == 256.0), "GPU matmul produced wrong values"
+print("  cuda init, allocation, and matmul succeeded")
+PYEOF
+pass "CUDA visible and GPU compute works"
+
+# -----------------------------------------------------------------
+# 3. B12X capability: FlashInfer-owned namespace, no silent fallback
+# -----------------------------------------------------------------
+echo
+echo "[3/6] B12X capability"
 python3 - <<'PYEOF'
 import importlib
 import importlib.metadata
@@ -128,28 +167,6 @@ with torch.inference_mode(), set_current_vllm_config(config):
     print(f"  {type(kernel).__name__}: warmup and CUDA output match the FP8 reference")
 PYEOF
 pass "FlashInfer owns B12X and vLLM executes the selected B12X FP8 kernel"
-
-# -----------------------------------------------------------------
-# 3. CUDA availability
-# -----------------------------------------------------------------
-echo
-echo "[3/6] CUDA availability"
-python3 - <<'PYEOF'
-import sys, torch
-
-if not torch.cuda.is_available():
-    print("  CUDA not available", file=sys.stderr)
-    sys.exit(1)
-
-n = torch.cuda.device_count()
-for i in range(n):
-    name = torch.cuda.get_device_name(i)
-    cap  = torch.cuda.get_device_capability(i)
-    print(f"  gpu{i}: {name}  capability={cap[0]}.{cap[1]}")
-    if cap[0] != 12:
-        print(f"  WARNING: expected compute capability 12.x (GB10/sm_121a), got {cap[0]}.{cap[1]}")
-PYEOF
-pass "CUDA visible"
 
 # -----------------------------------------------------------------
 # 4. NCCL symlink points at the Spark-aware library

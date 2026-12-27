@@ -66,10 +66,40 @@ def test_b12x_section_still_executes_kernel_and_checks_numerics():
     # FlashInfer ownership assertion, and the numerical reference compare.
     # Reordering the CUDA probe must never weaken these guarantees.
     assert "init_fp8_linear_kernel(" in b12x_section
-    assert "B12xTensorFP8ScaledMMLinearKernel" in b12x_section
+    # vLLM 0.36.0 renamed the kernel class (upstream PR #68505 dropped the
+    # ScaledMM names). The probe must dispatch the current class and still
+    # assert on it, not fall back to an import-only check.
+    assert "B12xTensorFp8LinearKernel" in b12x_section
     assert "linear_backend=\"b12x\"" in b12x_section
     assert "torch.testing.assert_close(" in b12x_section
     assert "standalone b12x distribution still installed" in b12x_section
+
+
+def test_b12x_probe_uses_the_pinned_vllm_kernel_name():
+    # Guard against re-introducing a pre-rename kernel name: vLLM 0.36.0
+    # (upstream PR #68505) dropped all ScaledMM kernel names, so the smoke
+    # test must not import or assert on any of them.
+    content = read()
+    b12x_section = content[content.index("[3/6] B12X capability"):]
+    imported = re.findall(
+        r"from vllm\.model_executor\.kernels\.linear import \(([^)]*)\)",
+        b12x_section,
+    )
+    assert imported, "B12X section must import the linear kernel dispatcher"
+    symbols = {
+        symbol.strip().rstrip(",")
+        for block in imported
+        for symbol in block.splitlines()
+        if symbol.strip().rstrip(",")
+    }
+    assert "init_fp8_linear_kernel" in symbols
+    kernel_symbols = {symbol for symbol in symbols if symbol.startswith("B12x")}
+    assert kernel_symbols, "B12X section must import the B12X kernel class"
+    retired = {symbol for symbol in symbols if "ScaledMM" in symbol}
+    assert not retired, (
+        "smoke test imports pre-0.36.0 ScaledMM kernel names: "
+        f"{sorted(retired)}"
+    )
 
 
 def main():
@@ -78,6 +108,7 @@ def main():
         test_all_six_sections_present_and_ordered,
         test_cuda_init_and_allocation_run_before_b12x_checks,
         test_b12x_section_still_executes_kernel_and_checks_numerics,
+        test_b12x_probe_uses_the_pinned_vllm_kernel_name,
     ]
     for test in tests:
         test()

@@ -95,8 +95,10 @@ from pathlib import Path
 import torch
 
 from vllm.config import KernelConfig, VllmConfig, set_current_vllm_config
+# vLLM 0.36.0 renamed this kernel (upstream PR #68505 dropped the ScaledMM
+# names); the class and its contract are otherwise unchanged.
 from vllm.model_executor.kernels.linear import (
-    B12xTensorFP8ScaledMMLinearKernel,
+    B12xTensorFp8LinearKernel,
     init_fp8_linear_kernel,
 )
 from vllm.model_executor.layers.quantization.utils.quant_utils import (
@@ -146,7 +148,7 @@ with torch.inference_mode(), set_current_vllm_config(config):
         out_dtype=torch.bfloat16,
         weight_shape=(64, 128),
     )
-    assert isinstance(kernel, B12xTensorFP8ScaledMMLinearKernel), (
+    assert isinstance(kernel, B12xTensorFp8LinearKernel), (
         f"B12X requested but vLLM selected {type(kernel).__name__}"
     )
     torch.manual_seed(20260729)
